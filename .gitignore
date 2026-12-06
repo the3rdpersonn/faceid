@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+weights/
+kepek/
+dist/
+logs/
+.config/
+Ultralytics/
