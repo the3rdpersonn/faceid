@@ -8,12 +8,16 @@ Run these commands from `THE CODE` in PowerShell using the existing Python 3.12 
 & '.venv/Scripts/python.exe' main.py
 ```
 
-`app.py` opens the camera in **Showcase** mode. Press **Capture** to see the
-detection, aligned image, face crop and an embedding status with three sample
-values. Press **Retake** to clear the result. Showcase displays the webcam
-embedding without saving the vector.
+`app.py` opens the camera in **Detection Showcase**. Press **Capture** to see
+the YOLO detection, eye-level alignment and face-box crop.
 
-Use **Switch to Scan** to see the live landmark and pose measurements.
+In **Preprocessing Showcase**, **Capture** shows the YOLO detection and the
+ArcFace template, then illustrates the fitted warp and displays the exact
+112 × 112 image used to make the embedding. The status shows three sample
+values from the vector. The mode saves the capture and its annotated image.
+Press **Retake** in either showcase to clear that capture.
+
+Use **Scan** to see the live landmark and pose measurements.
 Choose a save folder, then press **Enroll new person** and follow the prompts.
 Each new person gets a unique ID. The scan saves five reference views in a new
 `scan_<timestamp>` folder, with original PNGs in `images/`, vectors in

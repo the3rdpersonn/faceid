@@ -6,6 +6,13 @@ import cv2
 import numpy as np
 
 
+ARCFACE_SIZE = 112
+ARCFACE_TARGETS = (
+    (38.2946, 51.6963), (73.5318, 51.5014), (56.0252, 71.7366),
+    (41.5493, 92.3655), (70.7299, 92.2041),
+)
+
+
 def Get_angle(left_eye, right_eye):
     # left and right refer to the picture. image y coordinates increase downwards.
     dx = right_eye[0] - left_eye[0]
@@ -99,21 +106,23 @@ def crop_face(image, box_coordinates, margin=0.002):
 
 
 def prepare_embedding_face(original_image, landmarks):
+    aligned_face, _ = prepare_embedding_with_transform(original_image, landmarks)
+    return aligned_face
+
+
+def prepare_embedding_with_transform(original_image, landmarks):
     # fit the five original-image points to insightface's 112-pixel template
-    target_points = [(38.2946, 51.6963), (73.5318, 51.5014),
-                     (56.0252, 71.7366), (41.5493, 92.3655),
-                     (70.7299, 92.2041)]
-    if len(landmarks) != len(target_points):
+    if len(landmarks) != len(ARCFACE_TARGETS):
         raise ValueError("Buffalo L needs five landmarks.")
 
     equations = []
     targets = []
-    for index in range(len(target_points)):
+    for index in range(len(ARCFACE_TARGETS)):
         x, y = landmarks[index][:2]
         if not np.isfinite(x) or not np.isfinite(y) or x <= 0 or y <= 0:
             raise ValueError("A facial landmark is missing.")
 
-        target_x, target_y = target_points[index]
+        target_x, target_y = ARCFACE_TARGETS[index]
         # each point adds two equations, one for its horizontal and one for its vertical target
         equations.append([x, -y, 1, 0])
         equations.append([y, x, 0, 1])
@@ -127,8 +136,9 @@ def prepare_embedding_face(original_image, landmarks):
         raise ValueError("The landmarks do not define an alignment.")
 
     matrix = np.array([[a, -b, shift_x], [b, a, shift_y]])
-    aligned_face = cv2.warpAffine(original_image, matrix, (112, 112))
-    return aligned_face
+    output_size = (ARCFACE_SIZE, ARCFACE_SIZE)
+    aligned_face = cv2.warpAffine(original_image, matrix, output_size)
+    return aligned_face, matrix
 
 
 def load_embedder(model_path):
