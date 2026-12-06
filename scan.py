@@ -4,7 +4,7 @@ from pathlib import Path
 from queue import Empty, Queue
 from statistics import median
 from threading import Thread
-from time import monotonic
+from time import monotonic, perf_counter
 from tkinter import Button, Entry, Frame, Label, filedialog, simpledialog, ttk
 
 import cv2
@@ -12,7 +12,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from identification import IMAGE_SUFFIXES, load_reference_gallery, load_reference_scan
-from identification import read_photo, read_scan_identity, save_scan, score_photo, set_scan_name
+from identification import read_photo, read_scan_identity, save_photo_results, save_scan
+from identification import score_photo, set_scan_name
 from preprocessing import measure_turn
 
 
@@ -609,9 +610,16 @@ class ScanView(Frame):
             for number, path in enumerate(paths, start=1):
                 message = f"Testing photo {number} of {len(paths)}"
                 self.messages.put(("progress", generation, message))
+                started = perf_counter()
                 rows = score_photo(path, self.detect, session, profiles, cutoff)
+                rows[0].image_processing_ms = (perf_counter() - started) * 1000
                 results.extend(rows)
-            self.messages.put(("tested", generation, (results, len(profiles))))
+            try:
+                csv_path = save_photo_results(test_folder, results, cutoff, len(profiles))
+                export_message = f"CSV saved to {csv_path}"
+            except OSError as error:
+                export_message = f"Could not save CSV: {error}"
+            self.messages.put(("tested", generation, (results, len(profiles), export_message)))
         except Exception as error:
             self.messages.put(("error", generation, f"Could not run test: {error}"))
 
@@ -633,11 +641,11 @@ class ScanView(Frame):
             if is_new_person:
                 self.name_reference_scan()
         elif kind == "tested":
-            results, profile_count = value
+            results, profile_count, export_message = value
             self.show_test_results(results)
             self.prompt.configure(text="Test complete")
-            self.status.configure(text=f"Enrolled profiles compared: {profile_count}. "
-                                       "Select a row to locate its face.")
+            self.status.configure(text=f"Enrolled profiles compared: {profile_count}.\n"
+                                       f"{export_message}")
         elif kind == "error":
             if finished_job == "saving":
                 self.prompt.configure(text="Scan could not be saved")

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
 from pathlib import Path
+from time import perf_counter
 from uuid import uuid4
 
 import cv2
@@ -232,6 +233,33 @@ class PhotoResult:
     result: str
     person_id: str | None = None
     display_name: str = ""
+    image_processing_ms: float | None = None
+    detection_ms: float | None = None
+    embedding_ms: float | None = None
+
+
+def save_photo_results(test_folder, results, cutoff, profile_count):
+    """Write one CSV for a completed photo test and return its path."""
+    output_folder = Path(test_folder) / "results"
+    output_folder.mkdir(exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    output_path = output_folder / f"photo_test_{timestamp}_{uuid4().hex[:8]}.csv"
+    temporary_path = output_path.with_suffix(".tmp")
+    try:
+        with temporary_path.open("w", newline="", encoding="utf-8-sig") as file:
+            writer = csv.writer(file)
+            writer.writerow(("image_filename", "face_number", "score", "result", "person_id",
+                             "display_name", "cutoff", "gallery_size", "left", "top", "right", "bottom",
+                             "image_processing_ms", "detection_ms", "embedding_ms"))
+            for row in results:
+                box = row.box if row.box is not None else (None, None, None, None)
+                writer.writerow((row.path.name, row.face_number, row.score, row.result, row.person_id,
+                                 row.display_name, cutoff, profile_count, *box,
+                                 row.image_processing_ms, row.detection_ms, row.embedding_ms))
+        temporary_path.replace(output_path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+    return output_path
 
 
 def read_photo(path):
@@ -251,12 +279,14 @@ def score_photo(path, detect, session, profiles, cutoff):
     if image is None:
         return [PhotoResult(path, None, None, None, "Could not read image")]
 
+    detection_started = perf_counter()
     try:
         detection = detect(image, quiet=True)
     except Exception:
         return [PhotoResult(path, None, None, None, "Detection unavailable")]
+    detection_ms = (perf_counter() - detection_started) * 1000
     if detection.boxes is None or len(detection.boxes) == 0:
-        return [PhotoResult(path, None, None, None, "No faces detected")]
+        return [PhotoResult(path, None, None, None, "No faces detected", detection_ms=detection_ms)]
 
     cpu_boxes = detection.boxes.xyxy.cpu()
     boxes = cpu_boxes.tolist()
@@ -271,11 +301,13 @@ def score_photo(path, detect, session, profiles, cutoff):
         try:
             landmarks = landmark_groups[index]
             aligned_face = prepare_embedding_face(image, landmarks)
+            embedding_started = perf_counter()
             query = create_embedding(aligned_face, session)
         except Exception:
             results.append(PhotoResult(path, face_number, box, None, "Embedding unavailable"))
             continue
 
+        embedding_ms = (perf_counter() - embedding_started) * 1000
         score, winner = match_embedding(query, profiles, cutoff)
         if winner is not None:
             row = PhotoResult(path, face_number, box, score, "Matched",
@@ -284,5 +316,8 @@ def score_photo(path, detect, session, profiles, cutoff):
             row = PhotoResult(path, face_number, box, score, "Score only")
         else:
             row = PhotoResult(path, face_number, box, score, "unknown")
+        row.embedding_ms = embedding_ms
         results.append(row)
+    # Keep one detector timing per photo even when it produces several face rows.
+    results[0].detection_ms = detection_ms
     return results
